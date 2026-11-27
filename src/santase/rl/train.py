@@ -1,9 +1,11 @@
 """PPO self-play training with action masking and a league of past checkpoints.
 
-    python -m santase.rl.train --iterations 800 --out runs/v2
+    python -m santase.rl.train --iterations 400 --init runs/v2/model.pt --out runs/v3
 
 One episode is one deal; the reward is the signed game points of the deal divided by 3, given
-at the end. The learner plays both seats against itself, or one seat against a past
+at the end. Once the talon is exhausted the exact solver plays for the policy seats and those moves
+are not trained on, so the network only learns the hidden-information part of the deal.
+The learner plays both seats against itself, or one seat against a past
 checkpoint, the greedy bot, the random bot or a search anchor (cheap ISMCTS). Anchor moves run
 in a process pool because they cost tens of milliseconds each.
 """
@@ -27,6 +29,7 @@ from santase.bots import GreedyBot, RandomBot, make_bot
 from santase.bots.base import Bot
 from santase.bots.endgame import outcome_value
 from santase.bots.knowledge import infer
+from santase.bots.mcts import solve_exhausted
 from santase.engine import Action, DealState, Observation, new_deal, observe, step
 from santase.rl.encoding import ACTIONS, N_ACTIONS, OBS_SIZE, encode
 from santase.rl.policy import NumpyPolicy, PolicyBot, sensible_mask
@@ -153,7 +156,12 @@ class Trainer:
                 player = env.state.turn
                 seat = env.seats[player]
                 obs = observe(env.state, player)
-                if seat == "learner":
+                solved = None
+                if seat in ("learner", "past") and len(obs.legal_actions) > 1:
+                    solved = solve_exhausted(obs, self.rng)
+                if solved is not None:
+                    env.state = step(env.state, solved)
+                elif seat == "learner":
                     k = infer(obs)
                     learner_jobs.append((env, encode(obs, k), sensible_mask(obs, k)))
                 elif seat == "past":
@@ -333,6 +341,7 @@ def main() -> None:
     parser.add_argument("--anchor", default=Config.anchor, help="bot spec for the anchor seat")
     parser.add_argument("--workers", type=int, default=Config.workers)
     parser.add_argument("--out", type=Path, default=Path("runs/v1"))
+    parser.add_argument("--init", type=Path, help="start from these weights (model.pt)")
     args = parser.parse_args()
     torch.set_num_threads(4)
     config = Config(
@@ -344,7 +353,10 @@ def main() -> None:
         anchor=args.anchor,
         workers=args.workers,
     )
-    Trainer(config, args.out).run()
+    trainer = Trainer(config, args.out)
+    if args.init:
+        trainer.net.load_state_dict(torch.load(args.init, weights_only=True))
+    trainer.run()
 
 
 if __name__ == "__main__":
