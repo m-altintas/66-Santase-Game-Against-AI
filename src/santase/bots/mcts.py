@@ -52,7 +52,7 @@ def reward(state: DealState, player: int) -> float:
     return outcome_value(state, player) / MAX_GAME_POINTS
 
 
-def _solved(obs: Observation, rng: random.Random) -> Action | None:
+def solve_exhausted(obs: Observation, rng: random.Random) -> Action | None:
     """Exact play when nothing is hidden any more (talon exhausted, R3.1 phase)."""
     if obs.talon_size or obs.closed_by is not None:
         return None
@@ -130,7 +130,7 @@ class DeterminizedMCTS:
         knowledge = infer(obs)
         if can_declare(obs, knowledge):
             return Declare()
-        solved = _solved(obs, rng)
+        solved = solve_exhausted(obs, rng)
         if solved is not None:
             return solved
         votes = dict.fromkeys(obs.legal_actions, 0.0)
@@ -166,7 +166,7 @@ class ISMCTS:
         knowledge = infer(obs)
         if can_declare(obs, knowledge):
             return Declare()
-        solved = _solved(obs, rng)
+        solved = solve_exhausted(obs, rng)
         if solved is not None:
             return solved
         root = _Node()

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from santase.bots.knowledge import Knowledge, infer
+from santase.bots.mcts import solve_exhausted
 from santase.engine import Action, Declare, Observation
 from santase.engine.state import WIN_THRESHOLD
 from santase.rl.encoding import ACTION_INDEX, ACTIONS, BoolArray, FloatArray, encode, legal_mask
@@ -50,14 +51,29 @@ def masked_logits(logits: FloatArray, mask: BoolArray) -> FloatArray:
 
 
 class PolicyBot:
-    """Plays the policy greedily (argmax), or samples from it when `sample` is set."""
+    """Plays the policy greedily (argmax), or samples from it when `sample` is set.
 
-    def __init__(self, policy: NumpyPolicy, name: str = "policy", sample: bool = False) -> None:
+    Once the talon is exhausted nothing is hidden, so with `solve_endgame` the exact solver
+    plays instead of the network, as the search bots do.
+    """
+
+    def __init__(
+        self,
+        policy: NumpyPolicy,
+        name: str = "policy",
+        sample: bool = False,
+        solve_endgame: bool = True,
+    ) -> None:
         self.policy = policy
         self.name = name
         self.sample = sample
+        self.solve_endgame = solve_endgame
 
     def act(self, obs: Observation, rng: random.Random) -> Action:
+        if self.solve_endgame and len(obs.legal_actions) > 1:
+            solved = solve_exhausted(obs, rng)
+            if solved is not None:
+                return solved
         knowledge = infer(obs)
         mask = sensible_mask(obs, knowledge)
         logits, _ = self.policy.forward(encode(obs, knowledge))

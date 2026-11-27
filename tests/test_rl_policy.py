@@ -40,3 +40,26 @@ def test_policy_bot_plays_legal_and_never_concedes() -> None:
             if action == Declare():
                 assert state.card_points(state.turn) >= 66
     assert encode(observe(random_states(0)[0], 0)).shape == (OBS_SIZE,)
+
+
+def test_policy_bot_solves_the_exhausted_endgame() -> None:
+    from santase.bots.endgame import EndgameSolver
+    from santase.bots.mcts import solve_exhausted
+
+    torch.manual_seed(2)
+    policy = NumpyPolicy(to_numpy(Net()))
+    solving, raw = PolicyBot(policy), PolicyBot(policy, solve_endgame=False)
+    checked = 0
+    for seed in range(20):
+        for state in random_states(seed):
+            obs = observe(state, state.turn)
+            if state.is_over or state.talon or state.closed_by is not None:
+                continue
+            if len(obs.legal_actions) < 2:
+                continue
+            values = EndgameSolver().values(state)
+            assert values[solving.act(obs, random.Random(0))] == max(values.values())
+            assert solve_exhausted(obs, random.Random(0)) is not None
+            assert raw.act(obs, random.Random(0)) in obs.legal_actions
+            checked += 1
+    assert checked > 20
