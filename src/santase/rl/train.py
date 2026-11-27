@@ -1,6 +1,6 @@
 """PPO self-play training with action masking and a league of past checkpoints.
 
-    python -m santase.rl.train --iterations 400 --init runs/v2/model.pt --out runs/v3
+    python -m santase.rl.train --iterations 300 --init runs/v2/model.pt --out runs/v3
 
 One episode is one deal; the reward is the signed game points of the deal divided by 3, given
 at the end. Once the talon is exhausted the exact solver plays for the policy seats and those moves
@@ -27,10 +27,17 @@ from torch import nn
 
 from santase.bots import GreedyBot, RandomBot, make_bot
 from santase.bots.base import Bot
-from santase.bots.endgame import outcome_value
+from santase.bots.endgame import EndgameSolver, outcome_value
 from santase.bots.knowledge import infer
-from santase.bots.mcts import solve_exhausted
-from santase.engine import Action, DealState, Observation, new_deal, observe, step
+from santase.engine import (
+    Action,
+    DealState,
+    Observation,
+    legal_actions,
+    new_deal,
+    observe,
+    step,
+)
 from santase.rl.encoding import ACTIONS, N_ACTIONS, OBS_SIZE, encode
 from santase.rl.policy import NumpyPolicy, PolicyBot, sensible_mask
 
@@ -102,6 +109,22 @@ def _anchor_move(spec: str, obs: Observation, seed: int) -> Action:
     return make_bot(spec).act(obs, random.Random(seed))
 
 
+def _finish(state: DealState, seats: tuple[str, str], anchor: str, seed: int) -> DealState:
+    """Play an exhausted-talon deal to the end in a worker: the solver plays the policy seats."""
+    rng, solver = random.Random(seed), EndgameSolver()
+    bots = {"greedy": GreedyBot(), "random": RandomBot()}
+    while not state.is_over:
+        seat = seats[state.turn]
+        if seat in ("learner", "past"):
+            actions = legal_actions(state)
+            action = actions[0] if len(actions) == 1 else solver.solve(state)[1]
+        else:
+            bot = make_bot(anchor) if seat == "anchor" else bots[seat]
+            action = bot.act(observe(state, state.turn), rng)
+        state = step(state, action)
+    return state
+
+
 @dataclass
 class _Env:
     state: DealState
@@ -122,7 +145,7 @@ class Trainer:
         self.bots: dict[str, Bot] = {"greedy": GreedyBot(), "random": RandomBot()}
         if len(config.mix) != len(KINDS):
             raise ValueError(f"mix needs {len(KINDS)} weights: {KINDS}")
-        self.pool = ProcessPoolExecutor(config.workers) if config.mix[4] > 0 else None
+        self.pool = ProcessPoolExecutor(config.workers)
         self.deal_counter = 0
 
     # -- collection ---------------------------------------------------------------------
@@ -152,16 +175,14 @@ class Trainer:
         while len(act_buf) < self.cfg.steps_per_iteration:
             learner_jobs: list[tuple[_Env, np.ndarray, np.ndarray]] = []
             anchor_jobs: list[tuple[_Env, Observation]] = []
+            self._finish_exhausted(envs)
             for env in envs:
+                if env.state.is_over:
+                    continue
                 player = env.state.turn
                 seat = env.seats[player]
                 obs = observe(env.state, player)
-                solved = None
-                if seat in ("learner", "past") and len(obs.legal_actions) > 1:
-                    solved = solve_exhausted(obs, self.rng)
-                if solved is not None:
-                    env.state = step(env.state, solved)
-                elif seat == "learner":
+                if seat == "learner":
                     k = infer(obs)
                     learner_jobs.append((env, encode(obs, k), sensible_mask(obs, k)))
                 elif seat == "past":
@@ -172,7 +193,6 @@ class Trainer:
                 else:
                     env.state = step(env.state, self.bots[seat].act(obs, self.rng))
             if anchor_jobs:
-                assert self.pool is not None
                 seeds = [self.rng.getrandbits(32) for _ in anchor_jobs]
                 moves = self.pool.map(
                     _anchor_move, [self.cfg.anchor] * len(seeds), [o for _, o in anchor_jobs], seeds
@@ -225,6 +245,26 @@ class Trainer:
             "adv": adv[sel],
             "ret": returns[sel],
         }
+
+    def _finish_exhausted(self, envs: list[_Env]) -> None:
+        """Hand every deal whose talon ran out to the workers (exact play, nothing to learn)."""
+        done = [
+            e
+            for e in envs
+            if not e.state.is_over and not e.state.talon and e.state.closed_by is None
+        ]
+        if not done:
+            return
+        seeds = [self.rng.getrandbits(32) for _ in done]
+        states = self.pool.map(
+            _finish,
+            [e.state for e in done],
+            [e.seats for e in done],
+            [self.cfg.anchor] * len(done),
+            seeds,
+        )
+        for env, state in zip(done, states, strict=True):
+            env.state = state
 
     # -- optimisation -------------------------------------------------------------------
 
@@ -327,8 +367,7 @@ class Trainer:
         export(self.net, self.out / "model.npz")
         torch.save(self.net.state_dict(), self.out / "model.pt")
         log.close()
-        if self.pool is not None:
-            self.pool.shutdown()
+        self.pool.shutdown()
 
 
 def main() -> None:
