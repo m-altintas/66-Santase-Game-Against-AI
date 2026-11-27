@@ -1,10 +1,11 @@
 """PPO self-play training with action masking and a league of past checkpoints.
 
-    python -m santase.rl.train --iterations 300 --out runs/v1
+    python -m santase.rl.train --iterations 800 --out runs/v2
 
 One episode is one deal; the reward is the signed game points of the deal divided by 3, given
 at the end. The learner plays both seats against itself, or one seat against a past
-checkpoint, the greedy bot or the random bot.
+checkpoint, the greedy bot, the random bot or a search anchor (cheap ISMCTS). Anchor moves run
+in a process pool because they cost tens of milliseconds each.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import csv
 import json
 import random
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,11 +23,11 @@ import numpy as np
 import torch
 from torch import nn
 
-from santase.bots import GreedyBot, RandomBot
+from santase.bots import GreedyBot, RandomBot, make_bot
 from santase.bots.base import Bot
 from santase.bots.endgame import outcome_value
 from santase.bots.knowledge import infer
-from santase.engine import DealState, new_deal, observe, step
+from santase.engine import Action, DealState, Observation, new_deal, observe, step
 from santase.rl.encoding import ACTIONS, N_ACTIONS, OBS_SIZE, encode
 from santase.rl.policy import NumpyPolicy, PolicyBot, sensible_mask
 
@@ -81,14 +83,26 @@ class Config:
     snapshot_every: int = 10
     eval_every: int = 10
     eval_deals: int = 200
-    mix: tuple[float, float, float, float] = (0.5, 0.3, 0.1, 0.1)  # self, past, greedy, random
+    mix: tuple[float, ...] = (0.45, 0.3, 0.08, 0.07, 0.1)  # self, past, greedy, random, anchor
+    anchor: str = "ismcts:100"
+    anchor_every: int = 50  # evaluate against the anchor this often
+    anchor_deals: int = 100
+    workers: int = 8
     seed: int = 0
+
+
+KINDS = ("self", "past", "greedy", "random", "anchor")
+
+
+def _anchor_move(spec: str, obs: Observation, seed: int) -> Action:
+    """Run in a worker process; make_bot is cheap next to one search."""
+    return make_bot(spec).act(obs, random.Random(seed))
 
 
 @dataclass
 class _Env:
     state: DealState
-    seats: tuple[str, str]  # "learner", "past", "greedy" or "random"
+    seats: tuple[str, str]  # "learner" or one of KINDS other than "self"
     past: NumpyPolicy | None
     steps: dict[int, list[int]] = field(default_factory=dict)
 
@@ -103,6 +117,9 @@ class Trainer:
         self.opt = torch.optim.Adam(self.net.parameters(), lr=config.lr)
         self.league: list[NumpyPolicy] = []
         self.bots: dict[str, Bot] = {"greedy": GreedyBot(), "random": RandomBot()}
+        if len(config.mix) != len(KINDS):
+            raise ValueError(f"mix needs {len(KINDS)} weights: {KINDS}")
+        self.pool = ProcessPoolExecutor(config.workers) if config.mix[4] > 0 else None
         self.deal_counter = 0
 
     # -- collection ---------------------------------------------------------------------
@@ -110,7 +127,7 @@ class Trainer:
     def _new_env(self) -> _Env:
         self.deal_counter += 1
         state = new_deal(f"train:{self.cfg.seed}:{self.deal_counter}", self.rng.randrange(2))
-        kind = self.rng.choices(["self", "past", "greedy", "random"], weights=self.cfg.mix)[0]
+        kind = self.rng.choices(KINDS, weights=self.cfg.mix)[0]
         if kind == "past" and not self.league:
             kind = "self"
         if kind == "self":
@@ -131,6 +148,7 @@ class Trainer:
         envs = [self._new_env() for _ in range(self.cfg.envs)]
         while len(act_buf) < self.cfg.steps_per_iteration:
             learner_jobs: list[tuple[_Env, np.ndarray, np.ndarray]] = []
+            anchor_jobs: list[tuple[_Env, Observation]] = []
             for env in envs:
                 player = env.state.turn
                 seat = env.seats[player]
@@ -141,8 +159,18 @@ class Trainer:
                 elif seat == "past":
                     assert env.past is not None
                     env.state = step(env.state, PolicyBot(env.past, sample=True).act(obs, self.rng))
+                elif seat == "anchor":
+                    anchor_jobs.append((env, obs))
                 else:
                     env.state = step(env.state, self.bots[seat].act(obs, self.rng))
+            if anchor_jobs:
+                assert self.pool is not None
+                seeds = [self.rng.getrandbits(32) for _ in anchor_jobs]
+                moves = self.pool.map(
+                    _anchor_move, [self.cfg.anchor] * len(seeds), [o for _, o in anchor_jobs], seeds
+                )
+                for (env, _), move in zip(anchor_jobs, moves, strict=True):
+                    env.state = step(env.state, move)
             if learner_jobs:
                 x = torch.from_numpy(np.stack([j[1] for j in learner_jobs]))
                 m = torch.from_numpy(np.stack([j[2] for j in learner_jobs]))
@@ -250,7 +278,8 @@ class Trainer:
         writer = csv.writer(log)
         writer.writerow(
             ["iteration", "decisions", "seconds", "policy_loss", "value_loss", "entropy",
-             "clip_frac", "win_vs_greedy", "gp_vs_greedy", "win_vs_random", "gp_vs_random"]
+             "clip_frac", "win_vs_greedy", "gp_vs_greedy", "win_vs_random", "gp_vs_random",
+             "win_vs_anchor", "gp_vs_anchor"]
         )  # fmt: skip
         start, decisions = time.perf_counter(), 0
         for iteration in range(1, self.cfg.iterations + 1):
@@ -263,6 +292,10 @@ class Trainer:
                 wr, pr = self.evaluate(self.bots["random"], self.cfg.eval_deals // 2)
                 evals = [f"{wg:.3f}", f"{pg:.3f}", f"{wr:.3f}", f"{pr:.3f}"]
                 export(self.net, self.out / f"checkpoint-{iteration:04d}.npz")
+            anchor = ["", ""]
+            if iteration % self.cfg.anchor_every == 0 or iteration == self.cfg.iterations:
+                wa, pa = self.evaluate(make_bot(self.cfg.anchor), self.cfg.anchor_deals)
+                anchor = [f"{wa:.3f}", f"{pa:.3f}"]
             if iteration % self.cfg.snapshot_every == 0:
                 self.league.append(NumpyPolicy(to_numpy(self.net)))
             elapsed = time.perf_counter() - start
@@ -273,17 +306,21 @@ class Trainer:
                     f"{elapsed:.0f}",
                     *(f"{stats[k]:.4f}" for k in stats),
                     *evals,
+                    *anchor,
                 ]
             )
             log.flush()
             print(
                 f"it {iteration} | {decisions} decisions | {elapsed:.0f}s | "
-                f"entropy {stats['entropy']:.3f} | vs greedy {evals[0] or '-'} ({evals[1] or '-'})",
+                f"entropy {stats['entropy']:.3f} | vs greedy {evals[0] or '-'} ({evals[1] or '-'})"
+                + (f" | vs {self.cfg.anchor} {anchor[0]} ({anchor[1]})" if anchor[0] else ""),
                 flush=True,
             )
         export(self.net, self.out / "model.npz")
         torch.save(self.net.state_dict(), self.out / "model.pt")
         log.close()
+        if self.pool is not None:
+            self.pool.shutdown()
 
 
 def main() -> None:
@@ -293,6 +330,8 @@ def main() -> None:
     parser.add_argument("--envs", type=int, default=Config.envs)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--eval-every", type=int, default=Config.eval_every)
+    parser.add_argument("--anchor", default=Config.anchor, help="bot spec for the anchor seat")
+    parser.add_argument("--workers", type=int, default=Config.workers)
     parser.add_argument("--out", type=Path, default=Path("runs/v1"))
     args = parser.parse_args()
     torch.set_num_threads(4)
@@ -302,6 +341,8 @@ def main() -> None:
         envs=args.envs,
         seed=args.seed,
         eval_every=args.eval_every,
+        anchor=args.anchor,
+        workers=args.workers,
     )
     Trainer(config, args.out).run()
 
