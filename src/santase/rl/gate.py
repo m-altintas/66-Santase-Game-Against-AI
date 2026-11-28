@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from datetime import UTC, datetime
@@ -70,28 +71,40 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     args = parser.parse_args()
 
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.version):
+        sys.exit(f"bad version name {args.version!r}: use letters, digits, '.', '_' or '-'")
     registry = load_registry()
-    if any(entry["version"] == args.version for entry in registry):
+    target = MODELS / f"{args.version}.npz"
+    if any(entry["version"] == args.version for entry in registry) or target.exists():
         sys.exit(f"version {args.version} already exists")
+    try:
+        training = training_summary(args.model.parent)
+    except (OSError, ValueError, IndexError) as error:
+        sys.exit(f"the model must sit in a run directory with config.json and metrics.csv: {error}")
     result = decide(
-        f"policy:{args.model}", incumbent(registry, args.baseline), args.deals, args.workers
+        f"policy:{args.model}",
+        incumbent(registry, args.baseline),
+        args.deals,
+        args.workers,
+        args.prefix,
     )
     print(json.dumps(result, indent=2))
     if not result["accepted"]:
         sys.exit("rejected: the candidate does not beat the incumbent")
     MODELS.mkdir(exist_ok=True)
-    target = MODELS / f"{args.version}.npz"
     shutil.copyfile(args.model, target)
     registry.append(
         {
             "version": args.version,
             "file": str(target),
             "created": datetime.now(UTC).isoformat(timespec="seconds"),
-            "training": training_summary(args.model.parent),
+            "training": training,
             "gate": {**result, "prefix": args.prefix},
         }
     )
-    REGISTRY.write_text(json.dumps(registry, indent=2) + "\n")
+    staged = REGISTRY.with_suffix(".json.tmp")
+    staged.write_text(json.dumps(registry, indent=2) + "\n")
+    os.replace(staged, REGISTRY)  # atomic: a crash never leaves a half-written registry
     print(f"accepted as {args.version}")
 
 
