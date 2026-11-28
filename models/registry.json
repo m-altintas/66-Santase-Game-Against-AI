@@ -58,7 +58,8 @@
       ],
       "game_points_per_deal": 0.1745,
       "accepted": true,
-      "prefix": "gate-big-v4a"
+      "prefix": "gate",
+      "note": "--prefix was not wired through when this gate ran, so the deals used the default prefix 'gate' (seeds gate:0-999)."
     }
   }
 ]
