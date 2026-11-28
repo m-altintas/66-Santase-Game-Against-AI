@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import multiprocessing
 import random
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -146,7 +148,10 @@ class Trainer:
         self.bots: dict[str, Bot] = {"greedy": GreedyBot(), "random": RandomBot()}
         if len(config.mix) != len(KINDS):
             raise ValueError(f"mix needs {len(KINDS)} weights: {KINDS}")
-        self.pool = ProcessPoolExecutor(config.workers)
+        # forkserver: forking after torch has started its threads can deadlock the workers
+        self.pool = ProcessPoolExecutor(
+            config.workers, mp_context=multiprocessing.get_context("forkserver")
+        )
         self.deal_counter = 0
 
     # -- collection ---------------------------------------------------------------------
@@ -173,7 +178,7 @@ class Trainer:
         rewards: dict[int, float] = {}
         episodes: list[list[int]] = []
         envs = [self._new_env() for _ in range(self.cfg.envs)]
-        while len(act_buf) < self.cfg.steps_per_iteration:
+        while len(act_buf) < self.cfg.steps_per_iteration or not episodes:
             learner_jobs: list[tuple[_Env, np.ndarray, np.ndarray]] = []
             anchor_jobs: list[tuple[_Env, Observation]] = []
             self._finish_exhausted(envs)
@@ -321,6 +326,12 @@ class Trainer:
         return score / (2 * deals), points / (2 * deals)
 
     def run(self) -> None:
+        try:
+            self._run()
+        finally:
+            self.pool.shutdown(cancel_futures=True)
+
+    def _run(self) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
         (self.out / "config.json").write_text(json.dumps(self.cfg.__dict__, indent=2))
         log = (self.out / "metrics.csv").open("w", newline="")
@@ -368,7 +379,6 @@ class Trainer:
         export(self.net, self.out / "model.npz")
         torch.save(self.net.state_dict(), self.out / "model.pt")
         log.close()
-        self.pool.shutdown()
 
 
 def main() -> None:
@@ -382,6 +392,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=Config.workers)
     parser.add_argument("--out", type=Path, default=Path("runs/v1"))
     parser.add_argument("--init", type=Path, help="start from these weights (model.pt)")
+    parser.add_argument("--force", action="store_true", help="overwrite a non-empty --out")
     parser.add_argument("--lr", type=float, default=Config.lr)
     parser.add_argument(
         "--mix",
@@ -390,6 +401,8 @@ def main() -> None:
         help="opponent weights for " + ",".join(KINDS),
     )
     args = parser.parse_args()
+    if args.out.exists() and any(args.out.iterdir()) and not args.force:
+        sys.exit(f"{args.out} already holds a run; pick a new --out or pass --force")
     torch.set_num_threads(4)
     config = Config(
         iterations=args.iterations,
