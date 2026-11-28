@@ -34,8 +34,10 @@ def incumbent(registry: list[dict[str, Any]], baseline: str) -> str:
     return f"policy:{registry[-1]['file']}" if registry else baseline
 
 
-def decide(candidate: str, opponent: str, deals: int, workers: int) -> dict[str, Any]:
-    results = run([candidate, opponent], deals, workers, prefix="gate")
+def decide(
+    candidate: str, opponent: str, deals: int, workers: int, prefix: str = "gate"
+) -> dict[str, Any]:
+    results = run([candidate, opponent], deals, workers, prefix=prefix)
     pair: dict[str, Any] = summarize([candidate, opponent], results)["pairs"][0]  # type: ignore[index]
     return {
         "opponent": opponent,
@@ -64,6 +66,7 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--baseline", default="ismcts", help="opponent when no model exists yet")
     parser.add_argument("--deals", type=int, default=200)
+    parser.add_argument("--prefix", default="gate", help="deal seed prefix; use a new one per test")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     args = parser.parse_args()
 
@@ -85,7 +88,7 @@ def main() -> None:
             "file": str(target),
             "created": datetime.now(UTC).isoformat(timespec="seconds"),
             "training": training_summary(args.model.parent),
-            "gate": result,
+            "gate": {**result, "prefix": args.prefix},
         }
     )
     REGISTRY.write_text(json.dumps(registry, indent=2) + "\n")
