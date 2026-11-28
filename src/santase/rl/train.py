@@ -98,6 +98,7 @@ class Config:
     anchor_every: int = 50  # evaluate against the anchor this often
     anchor_deals: int = 100
     workers: int = 8
+    init: str | None = None  # warm-start weights, recorded for the model's lineage
     seed: int = 0
 
 
@@ -400,6 +401,7 @@ def main() -> None:
         workers=args.workers,
         lr=args.lr,
         mix=args.mix,
+        init=str(args.init) if args.init else None,
     )
     trainer = Trainer(config, args.out)
     if args.init:
