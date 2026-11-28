@@ -381,6 +381,13 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=Config.workers)
     parser.add_argument("--out", type=Path, default=Path("runs/v1"))
     parser.add_argument("--init", type=Path, help="start from these weights (model.pt)")
+    parser.add_argument("--lr", type=float, default=Config.lr)
+    parser.add_argument(
+        "--mix",
+        type=lambda text: tuple(float(x) for x in text.split(",")),
+        default=Config.mix,
+        help="opponent weights for " + ",".join(KINDS),
+    )
     args = parser.parse_args()
     torch.set_num_threads(4)
     config = Config(
@@ -391,6 +398,8 @@ def main() -> None:
         eval_every=args.eval_every,
         anchor=args.anchor,
         workers=args.workers,
+        lr=args.lr,
+        mix=args.mix,
     )
     trainer = Trainer(config, args.out)
     if args.init:
