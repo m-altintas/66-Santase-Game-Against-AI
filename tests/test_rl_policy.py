@@ -63,3 +63,13 @@ def test_policy_bot_solves_the_exhausted_endgame() -> None:
             assert raw.act(obs, random.Random(0)) in obs.legal_actions
             checked += 1
     assert checked > 20
+
+
+def test_policy_spec_builds_a_bot(tmp_path: Path) -> None:
+    from santase.bots import make_bot
+
+    export(Net(), tmp_path / "m.npz")
+    bot = make_bot(f"policy:{tmp_path / 'm.npz'}")
+    state = random_states(4)[0]
+    obs = observe(state, state.turn)
+    assert bot.act(obs, random.Random(0)) in obs.legal_actions
