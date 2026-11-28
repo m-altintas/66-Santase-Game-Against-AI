@@ -20,7 +20,7 @@ from santase.rl.encoding import ACTION_INDEX, ACTIONS, BoolArray, FloatArray, en
 
 class NumpyPolicy:
     def __init__(self, weights: dict[str, FloatArray]) -> None:
-        trunk = sorted(k for k in weights if k.startswith("w"))
+        trunk = sorted((k for k in weights if k.startswith("w")), key=lambda k: int(k[1:]))
         self.layers = [(weights[w], weights["b" + w[1:]]) for w in trunk]
         self.policy = (weights["policy_w"], weights["policy_b"])
         self.value = (weights["value_w"], weights["value_b"])
