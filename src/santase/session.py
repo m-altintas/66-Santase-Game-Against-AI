@@ -25,7 +25,7 @@ from santase.engine import (
     parse_action,
     step,
 )
-from santase.engine.state import DealOutcome, Event
+from santase.engine.state import DealOutcome, DealState, Event
 
 HUMAN = 0
 BOT = 1
@@ -61,13 +61,20 @@ def event_json(event: Event) -> dict[str, Any]:
     return data
 
 
-def _outcome_json(outcome: DealOutcome, events: tuple[Event, ...]) -> dict[str, Any]:
+def _outcome_json(
+    outcome: DealOutcome, events: tuple[Event, ...], dealt: DealState
+) -> dict[str, Any]:
     return {
         "winner": outcome.winner,
         "game_points": outcome.game_points,
         "reason": outcome.reason.value,
         "card_points": list(outcome.card_points),
         "events": [event_json(e) for e in events],
+        # Revealed only once the deal is over, for the developer view.
+        "dealt": {
+            "hands": [[str(c) for c in hand] for hand in dealt.hands],
+            "talon": [str(c) for c in dealt.talon],
+        },
     }
 
 
@@ -77,6 +84,7 @@ class Session:
         self.rng = random.Random(f"bot:{seed}")
         self.match: MatchState = new_match(seed, target)
         self.last_deal: dict[str, Any] | None = None
+        self.dealt: DealState = self.match.deal  # the current deal as dealt
 
     def view(self) -> dict[str, Any]:
         obs = observe(self.match.deal, HUMAN)
@@ -129,5 +137,6 @@ class Session:
         self.match = match_step(self.match, action)
         if finished.outcome is not None:
             assert self.match.deal_index != before or self.match.is_over
-            self.last_deal = _outcome_json(finished.outcome, finished.history)
+            self.last_deal = _outcome_json(finished.outcome, finished.history, self.dealt)
+            self.dealt = self.match.deal
         return self.view()

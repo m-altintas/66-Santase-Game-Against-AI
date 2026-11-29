@@ -65,3 +65,19 @@ def test_events_are_typed():
     view = session.play(view["legal"][0]) if view["your_turn"] else session.bot_turn()
     types = {e["type"] for e in view["events"]}
     assert "trump_turned" in types and "card_played" in types
+
+
+def test_finished_deal_reveals_the_deal_only_afterwards():
+    session = Session(seed=4, bot="random", target=11)
+    first = session.view()
+    assert first["last_deal"] is None
+    view = first
+    while view["match"]["deal"] == 0:
+        view = session.play(view["legal"][0]) if view["your_turn"] else session.bot_turn()
+    dealt = view["last_deal"]["dealt"]
+    assert dealt["hands"][0] == first["hand"]
+    assert len(dealt["hands"][1]) == 6
+    assert len(dealt["talon"]) == 12
+    assert dealt["talon"][-1] == first["trump_card"]
+    everything = dealt["hands"][0] + dealt["hands"][1] + dealt["talon"]
+    assert len(set(everything)) == 24
