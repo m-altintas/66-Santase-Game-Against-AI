@@ -74,8 +74,8 @@ Design rules:
    That format serves as test fixtures, the arena log, RL data and the upload format.
 4. **One engine everywhere.** The browser, the arena, training and the server validator import
    the same package, so there is no second implementation that can drift.
-5. **Assets are swappable.** The UI draws from SVG files behind a small manifest. The engine
-   never refers to art.
+5. **Assets are swappable.** The UI draws cards from a sprite sheet behind a small manifest.
+   The engine never refers to art.
 
 ## 4. Stack
 
@@ -85,7 +85,8 @@ Design rules:
 | Quality | ruff (lint + format), pyright strict on `engine/`, pytest, hypothesis | property tests suit rule engines |
 | CI | GitHub Actions: lint, types, tests, a short arena smoke run | |
 | RL | PyTorch for training only; inference as a small MLP in NumPy | NumPy runs in Pyodide, so the browser needs no ONNX runtime |
-| Web | TypeScript, Vite, Pyodide in a Web Worker, SVG cards | static output for GitHub/Cloudflare Pages |
+| Web | TypeScript, Vite, Pyodide in a Web Worker, pixel-art cards | static output for GitHub/Cloudflare Pages |
+| Art | Aseprite (CLI and Lua scripts for the pipeline) | Mehmet draws the deck; the pipeline packs it |
 | Data loop | Cloudflare Workers + D1 (free tier) | no server to run or pay for |
 
 ## 5. Phases
@@ -145,14 +146,21 @@ Training runs on CPU locally first; RunPod only if CPU proves too slow (price qu
 
 ### Phase 4: browser demo
 
-- Visual constraints, decided now and designed later together with the portfolio site:
-  - cards are SVG, open licence (CC0/public domain preferred; candidates: Byron Knoll's
-    "Vector Playing Cards", David Bellot's SVG-cards, or a custom 24-card deck), licence
-    recorded in `web/assets/LICENSES.md`;
-  - the UI renders `Observation` and sends `Action`, with no rules in TypeScript;
+- Visual constraints (card art decided 2026-11-29, see §7):
+  - a custom pixel-art deck drawn by Mehmet in Aseprite, so there is no third-party licence;
+  - cards are 64×88 px (close to a real card's 0.71 ratio), drawn at 1× with no padding and
+    shown at whole-number scales with `image-rendering: pixelated`;
+  - card faces are composed from parts (frame, suit pips, rank glyphs, J/Q/K portraits, a
+    back) by a Lua/CLI pipeline that writes a sprite sheet and a JSON manifest; padding for
+    the sheet is added by the pipeline, shadows and highlights by CSS;
+  - templates come from `art/scripts/make_templates.lua`; source `.aseprite` files live in `art/`;
+  - the UI renders the session view (`santase.session`) and sends action strings, with no
+    rules in TypeScript;
   - table, palette and motion follow the portfolio's design language.
 - Pyodide worker loading the `santase` wheel and the weights → verify: a full game in the
-  browser, first-load time measured.
+  browser, first-load time measured. Done 2026-11-29 (headless Chromium, fresh profile):
+  first load 3.9 s; per bot move, median (max): RL v4a 4 ms (10), greedy 2 ms (3),
+  ISMCTS-200 147 ms (332), ISMCTS-1000 775 ms (1,329). `BENCH=1 npx playwright test bench`.
 - Opponent picker (all bots and the latest RL version), a developer view that reveals hands
   only after a deal ends, rules screen → verify: Playwright E2E for one full deal.
 - Deploy to GitHub Pages from CI → verify: public link works on desktop and mobile.
@@ -180,7 +188,7 @@ the strength itself comes from self-play. The site will say so.
 | Risk | Mitigation |
 |---|---|
 | Rule ambiguity across Santase variants | `docs/rules.md` approved before engine work; variant flags only if needed |
-| ISMCTS too slow inside Pyodide | time-budgeted search, fewer iterations in the browser, measured in phase 4 |
+| ISMCTS too slow inside Pyodide | measured in phase 4: ISMCTS-1000 takes a median 775 ms per move, about 1.3× native, so no time budget is needed |
 | PPO struggles in an imperfect-information game | league training, ISMCTS as an anchor opponent, Deep CFR/NFSP fallback |
 | Pyodide first load (~10 MB) | load in the background behind the menu; cache with a service worker |
 | Abuse of the upload endpoint | replay validation, rate limits, gating means bad data cannot ship a worse model |
@@ -191,5 +199,6 @@ the strength itself comes from self-play. The site will say so.
 1. Santase variant details (phase 0, from `docs/rules.md`).
 2. Repo name: keep `66-Santase-Game-Against-AI` or rename (for example `santase`); GitHub
    redirects old links after a rename.
-3. Card art: existing open deck or a custom one (phase 4).
+3. ~~Card art: existing open deck or a custom one (phase 4).~~ Custom pixel-art deck at
+   64×88, drawn by Mehmet (2026-11-29).
 4. Domain name for the portfolio (before phase 6).
