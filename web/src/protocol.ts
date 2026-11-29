@@ -9,6 +9,7 @@ export interface DealResult {
   reason: string;
   card_points: [number, number];
   events: GameEvent[];
+  dealt: { hands: [string[], string[]]; talon: string[] }; // sent only after the deal
 }
 
 export interface View {

@@ -70,6 +70,38 @@ export function dealSummary(d: DealResult): string {
   return `${head} (${REASONS[d.reason] ?? d.reason}). Card points: you ${d.card_points[0]}, bot ${d.card_points[1]}.`;
 }
 
+function cardRow(label: string, cards: string[]): HTMLElement {
+  const row = el("div", "reveal-row");
+  const faces = el("div", "reveal-cards");
+  cards.forEach((card) => faces.append(cardFace(card)));
+  row.append(el("span", "reveal-label", label), faces);
+  return row;
+}
+
+export function renderDealEnd(root: HTMLElement, view: View): void {
+  const deal = view.last_deal!;
+  const winner = view.match.winner;
+  const title =
+    winner !== null
+      ? winner === 0 ? "You won the match!" : "The bot won the match."
+      : deal.winner === null ? "Draw" : deal.winner === 0 ? "You win the deal" : "The bot wins the deal";
+
+  const developer = el("details", "developer");
+  developer.append(
+    el("summary", "", "Developer view: the deal as dealt"),
+    cardRow("Your hand", deal.dealt.hands[0]),
+    cardRow("Bot's hand", deal.dealt.hands[1]),
+    cardRow("Talon (draw order, trump last)", deal.dealt.talon),
+  );
+
+  root.replaceChildren(
+    el("h2", "", title),
+    el("p", "", dealSummary(deal)),
+    el("p", "match-score", `Match: you ${view.match.scores[0]} : ${view.match.scores[1]} bot (to ${view.match.target})`),
+    developer,
+  );
+}
+
 export function render(root: HTMLElement, view: View, onAction: (action: string) => void): void {
   const legal = new Set(view.legal);
 

@@ -6,13 +6,14 @@ import type { Ready, Request, Response } from "./protocol";
 // The first message carries the absolute URL of the py/ folder (wheel, weights, manifest).
 async function boot(PY_DIR: URL): Promise<{ py: PyodideInterface; ready: Ready }> {
   const start = performance.now();
-  const manifest = await (await fetch(new URL("manifest.json", PY_DIR))).json();
+  const manifest = await (await fetch(new URL("manifest.json", PY_DIR), { cache: "no-store" })).json();
+  const files = new URL(`${manifest.dir}/`, PY_DIR);
   const py = await loadPyodide({ indexURL: `https://cdn.jsdelivr.net/pyodide/v${version}/full/` });
   await py.loadPackage(["numpy", "micropip"]);
   const micropip = py.pyimport("micropip");
-  await micropip.install(new URL(manifest.wheel, PY_DIR).href);
+  await micropip.install(new URL(manifest.wheel, files).href);
 
-  const weights = new Uint8Array(await (await fetch(new URL(`${manifest.model}.npz`, PY_DIR))).arrayBuffer());
+  const weights = new Uint8Array(await (await fetch(new URL(`${manifest.model}.npz`, files))).arrayBuffer());
   py.FS.mkdirTree("/models");
   py.FS.writeFile(`/models/${manifest.model}.npz`, weights);
 

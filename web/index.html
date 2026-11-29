@@ -18,16 +18,64 @@
         </select>
       </label>
       <button id="new" disabled>New match</button>
+      <button id="rules-open">Rules</button>
       <span id="score"></span>
     </header>
     <main>
       <section id="board"></section>
       <aside>
         <p id="status"></p>
-        <p id="deal-result"></p>
         <ol id="log"></ol>
       </aside>
     </main>
+    <dialog id="deal-end">
+      <div id="deal-end-body"></div>
+      <button id="deal-end-continue" autofocus>Next deal</button>
+    </dialog>
+    <dialog id="rules">
+      <h2>How to play Santase (66)</h2>
+      <p>
+        Two players, 24 cards: 9, J, Q, K, 10, A in four suits. Card points: A 11, 10 10, K 4,
+        Q 3, J 2, 9 0. Each player gets six cards; the next card is turned up and sets the trump
+        suit, and the rest form the talon.
+      </p>
+      <h3>Tricks</h3>
+      <p>
+        The leader plays a card and the other player answers. The higher trump wins, otherwise
+        the higher card of the led suit. While the talon is open you may answer with any card.
+        After each trick the winner draws first, then the loser, and the winner leads next.
+      </p>
+      <p>
+        Once the talon is used up or closed, the rules tighten: follow suit and beat the card if
+        you can, otherwise play a trump, and only then anything.
+      </p>
+      <h3>On your lead (not on the first trick)</h3>
+      <ul>
+        <li><b>Exchange:</b> swap the 9 of trumps for the face-up trump card, while more than
+          two cards remain in the talon.</li>
+        <li><b>Close:</b> while more than two cards remain in the talon, turn the trump card
+          down and stop drawing. You must then reach 66;
+          if you fail, the opponent gets 2 game points, or 3 if they have no trick.</li>
+        <li><b>Marriage:</b> holding K and Q of a suit, announce 20 points (40 in trumps) and
+          lead one of the two.</li>
+      </ul>
+      <h3>Going out</h3>
+      <p>
+        Right after winning a trick or announcing a marriage you may declare "out" if you think
+        you have 66 card points. Keep count in your head: scores are not shown during a deal.
+        Right: you win 1 game point, 2 if the opponent has under 33, 3 if they have no trick.
+        Wrong: the opponent gets 2, or 3 if they have no trick.
+      </p>
+      <p>
+        If nobody declares, the deal is played out; the last trick is worth 10 more points (not
+        after a close) and the higher total wins. The first to 11 game points wins the match.
+      </p>
+      <p>
+        <a href="https://github.com/m-altintas/66-Santase-Game-Against-AI/blob/main/docs/rules.md"
+          target="_blank" rel="noopener">Full rules with sources</a>
+      </p>
+      <button id="rules-close">Close</button>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -149,3 +149,54 @@ aside {
   overflow-y: auto;
   font-size: 0.9rem;
 }
+
+dialog {
+  max-width: min(40rem, 92vw);
+  border: 0;
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  background: #0d1c16;
+  color: #eee;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+dialog a {
+  color: #f5d76e;
+}
+
+.developer {
+  margin: 1rem 0;
+  font-size: 0.9rem;
+}
+
+.developer summary {
+  cursor: pointer;
+}
+
+.reveal-row {
+  margin-top: 0.75rem;
+}
+
+.reveal-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+  --card-w: 40px;
+  --card-h: 55px;
+}
+
+.reveal-cards .card .rank {
+  font-size: 0.85rem;
+}
+
+.reveal-cards .card .pip {
+  font-size: 1rem;
+}
