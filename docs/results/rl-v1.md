@@ -45,6 +45,23 @@ is worth 1 to 3 of them. A candidate is now accepted only if:
 The Wilson interval still treats the deals as independent; with the 0.48 floor as a guard only,
 this is acceptable. v4a passes the new rule on both of its gates (see the gp/deal CI column).
 
+A null check tested the rule. Two copies of v4a, both sampling from the policy instead of taking
+the argmax (two greedy copies mirror each other exactly, so every seed nets zero), played 100
+gates of 2,000 games on the seeds `null:0`–`null:99`. Every acceptance there is a false positive.
+
+| | accepted (of 100) | expected |
+|---|---:|---:|
+| new rule (game points + win-rate floor) | 3 | about 2.5 |
+| old rule (win-rate Wilson bound > 0.5) | 0 | about 2.5 if calibrated |
+
+The game-point interval is calibrated: across the 100 runs the mean game points had a standard
+deviation of 0.024, and the intervals implied a standard error of 0.025. The deal-level Wilson
+interval is not. The win rate varied by 0.0084 between runs, against the 0.011 that Wilson
+assumes, because the two mirrored deals of a seed are negatively correlated. The old rule was
+therefore stricter than its nominal 2.5%, which fits v3's narrow rejection. This check measures
+false acceptances only, not power, and it uses sampled play rather than the greedy policy
+against ISMCTS.
+
 One flaw affected these runs. The `--prefix` option was meant to give each large gate fresh
 seeds, but it was not passed through to the arena until review. As a result, both large gates
 (v3 and v4a) played the seeds `gate:0`–`gate:999`, which overlap the 200 seeds of the earlier
