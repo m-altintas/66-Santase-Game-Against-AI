@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Santase (66)</title>
+  </head>
+  <body>
+    <header>
+      <h1>Santase</h1>
+      <label>
+        Opponent
+        <select id="opponent">
+          <option value="policy" selected>RL agent</option>
+          <option value="ismcts:200">ISMCTS (200 iterations)</option>
+          <option value="greedy">Greedy</option>
+          <option value="random">Random</option>
+        </select>
+      </label>
+      <button id="new" disabled>New match</button>
+      <span id="score"></span>
+    </header>
+    <main>
+      <section id="board"></section>
+      <aside>
+        <p id="status"></p>
+        <p id="deal-result"></p>
+        <ol id="log"></ol>
+      </aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
