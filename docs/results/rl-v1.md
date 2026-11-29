@@ -29,9 +29,21 @@ training config and the gate result.
 ## Promotion gate
 
 `python -m santase.rl.gate` plays the candidate against the incumbent (ISMCTS-1000 while the
-registry is empty), with each seed played from both seats. It accepts only if the lower bound of
-the Wilson 95% interval on the win rate is above 0.5. The size of every larger gate was fixed
-before it ran, and no test was repeated after a rejection.
+registry is empty), with each seed played from both seats. The runs below were gated on the
+win rate: accept only if the lower bound of the Wilson 95% interval is above 0.5. The size of
+every larger gate was fixed before it ran, and no test was repeated after a rejection.
+
+After phase 3 the rule changed to game points, since a match is won on game points and a deal
+is worth 1 to 3 of them. A candidate is now accepted only if:
+
+- the lower bound of the 95% interval on its game points per deal is above 0, with the seed as
+  the sampling unit (its two mirrored deals are correlated), and
+- the Wilson lower bound on its win rate is above 0.48, so a model cannot pass by chasing big
+  deals while losing most of them, and
+- no deal crashed.
+
+The Wilson interval still treats the deals as independent; with the 0.48 floor as a guard only,
+this is acceptable. v4a passes the new rule on both of its gates (see the gp/deal CI column).
 
 One flaw affected these runs. The `--prefix` option was meant to give each large gate fresh
 seeds, but it was not passed through to the arena until review. As a result, both large gates
@@ -41,15 +53,19 @@ still unseen for v4a. A confirmation run on fresh seeds (`confirm-v4a`) gave the
 
 ## Results
 
-| Version | Change | Iterations | Train time | vs ISMCTS-1000: games | win rate | 95% CI | gp/deal |
-|---|---|---:|---:|---:|---:|---|---:|
-| v1 | league: self 0.5, past 0.3, greedy 0.1, random 0.1 | 300 | 15 min | 400 | 0.416 | 0.369–0.465 | −0.14 |
-| v2 | + ISMCTS-100 anchor at 10% | 600 | 2.1 h | 400 | 0.448 | 0.400–0.496 | −0.03 |
-| v2 + solver | exact solver once the talon is exhausted (no retraining) | — | — | 400 | 0.515 | 0.466–0.564 | +0.12 |
-| v3 | solver in training too, warm start from v2 | 300 | 1.9 h | 400 | 0.528 | 0.479–0.576 | +0.17 |
-| v3 | same model, large gate (seeds `gate:0`–`999`) | | | 2000 | 0.520 | 0.498–0.542 | +0.15 |
-| **v4a** | warm start from v3, ISMCTS-300 anchor at 15% | 200 | 3.2 h | 2000 | **0.537** | **0.515–0.558** | **+0.17** |
-| v4a | confirmation on fresh seeds `confirm-v4a` | | | 2000 | 0.544 | 0.522–0.566 | +0.18 |
+| Version | Change | Iterations | Train time | vs ISMCTS-1000: games | win rate | 95% CI | gp/deal | gp/deal 95% CI |
+|---|---|---:|---:|---:|---:|---|---:|---|
+| v1 | league: self 0.5, past 0.3, greedy 0.1, random 0.1 | 300 | 15 min | 400 | 0.416 | 0.369–0.465 | −0.14 | |
+| v2 | + ISMCTS-100 anchor at 10% | 600 | 2.1 h | 400 | 0.448 | 0.400–0.496 | −0.03 | |
+| v2 + solver | exact solver once the talon is exhausted (no retraining) | — | — | 400 | 0.515 | 0.466–0.564 | +0.12 | |
+| v3 | solver in training too, warm start from v2 | 300 | 1.9 h | 400 | 0.528 | 0.479–0.576 | +0.17 | |
+| v3 | same model, large gate (seeds `gate:0`–`999`) | | | 2000 | 0.520 | 0.498–0.542 | +0.15 | |
+| **v4a** | warm start from v3, ISMCTS-300 anchor at 15% | 200 | 3.2 h | 2000 | **0.537** | **0.515–0.558** | **+0.17** | **+0.12 to +0.23** |
+| v4a | confirmation on fresh seeds `confirm-v4a` | | | 2000 | 0.544 | 0.522–0.566 | +0.18 | +0.12 to +0.23 |
+
+The game-point intervals come from replaying the two v4a gates, which reproduced the original
+results exactly (deals are seeded); the earlier per-deal results were not kept, so the other
+rows have none. The gate now records the interval with every result.
 
 The v2 + solver row came from a one-off diagnostic script outside the repository, which used the
 same arena logic with the seed prefix `diag`. That diagnostic led to the policy-bot change in v3.
