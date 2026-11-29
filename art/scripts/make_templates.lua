@@ -1,9 +1,9 @@
 -- Generates blank card templates at candidate sizes so the card resolution can be chosen
--- by drawing on them. Run headless:
+-- by drawing on them. 64x88 matches a real card ratio (~0.72). Run headless:
 --   aseprite -b --script art/scripts/make_templates.lua
 -- Output: art/templates/card-<w>x<h>.aseprite
 
-local SIZES = { { 32, 48 }, { 48, 64 }, { 64, 96 } }
+local SIZES = { { 32, 48 }, { 48, 64 }, { 64, 88 }, { 64, 96 } }
 local OUT_DIR = "art/templates"
 
 local PAPER = Color { r = 244, g = 236, b = 216 }
