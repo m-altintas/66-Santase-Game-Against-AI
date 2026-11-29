@@ -3,8 +3,8 @@
 import pytest
 
 from santase.arena.report import markdown, summarize
-from santase.arena.runner import play_deal, run, schedule
-from santase.arena.stats import elo, wilson
+from santase.arena.runner import DealResult, play_deal, run, schedule
+from santase.arena.stats import elo, mean_interval, wilson
 
 
 def test_wilson_interval() -> None:
@@ -71,3 +71,28 @@ def test_elo_stays_finite_for_a_clean_sweep() -> None:
 def test_duplicate_specs_are_rejected() -> None:
     with pytest.raises(ValueError, match="distinct"):
         run(["random", "random"], deals=1)
+
+
+def test_mean_interval() -> None:
+    low, high = mean_interval([1.0, -1.0] * 50)
+    assert low == pytest.approx(-high) and 0.19 < high < 0.2
+    assert mean_interval([2.0]) == (float("-inf"), float("inf"))
+
+
+def deal(seed: str, seats: tuple[str, str], winner: int, points: int) -> DealResult:
+    return DealResult(seed, seats, winner, points, "out", (0.0, 0.0), (1, 1))
+
+
+def test_game_point_interval_uses_seeds_as_units() -> None:
+    # A wins 3 from seat 0 and loses 1 from seat 1 on every seed: +1 per seed, no spread.
+    results = [
+        r
+        for i in range(10)
+        for r in (deal(f"s{i}", ("a", "b"), 0, 3), deal(f"s{i}", ("b", "a"), 0, 1))
+    ]
+    pair = summarize(["a", "b"], results)["pairs"][0]  # type: ignore[index]
+    assert pair["game_points_per_deal_a"] == 1.0
+    assert pair["game_points_ci95_a"] == pytest.approx([1.0, 1.0])
+    # a seed that lost one of its two deals drops out of the interval
+    lone = summarize(["a", "b"], [*results, deal("lone", ("a", "b"), 1, 3)])
+    assert lone["pairs"][0]["game_points_ci95_a"] == pytest.approx([1.0, 1.0])  # type: ignore[index]
