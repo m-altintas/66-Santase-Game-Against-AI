@@ -6,7 +6,7 @@ import itertools
 from collections.abc import Sequence
 
 from santase.arena.runner import DealResult
-from santase.arena.stats import elo, wilson
+from santase.arena.stats import elo, mean_interval, wilson
 
 
 def summarize(specs: Sequence[str], all_results: Sequence[DealResult]) -> dict[str, object]:
@@ -16,6 +16,7 @@ def summarize(specs: Sequence[str], all_results: Sequence[DealResult]) -> dict[s
     games: list[tuple[str, str, float]] = []
     for a, b in itertools.combinations(specs, 2):
         score, points, n = 0.0, 0, 0
+        by_seed: dict[str, list[int]] = {}  # A's signed game points; both seats share a seed
         for r in results:
             if set(r.seats) != {a, b}:
                 continue
@@ -23,15 +24,21 @@ def summarize(specs: Sequence[str], all_results: Sequence[DealResult]) -> dict[s
             n += 1
             if r.winner is None:
                 score += 0.5
+                signed = 0
                 games.append((a, b, 0.5))
             elif r.winner == seat_a:
                 score += 1
-                points += r.game_points
+                signed = r.game_points
                 games.append((a, b, 1.0))
             else:
-                points -= r.game_points
+                signed = -r.game_points
                 games.append((a, b, 0.0))
+            points += signed
+            by_seed.setdefault(r.seed, []).append(signed)
         low, high = wilson(score, n)
+        # The two mirrored deals of a seed are correlated, so the seed is the sampling unit.
+        # A seed missing one deal (an error) has lost its seat swap, so it is left out.
+        seed_means = [sum(v) / 2 for v in by_seed.values() if len(v) == 2]
         pairs.append(
             {
                 "a": a,
@@ -40,6 +47,7 @@ def summarize(specs: Sequence[str], all_results: Sequence[DealResult]) -> dict[s
                 "win_rate_a": score / n if n else 0.0,
                 "ci95": [low, high],
                 "game_points_per_deal_a": points / n if n else 0.0,
+                "game_points_ci95_a": list(mean_interval(seed_means)),
             }
         )
     timing: dict[str, float] = {}

@@ -10,3 +10,5 @@ build/
 legacy/logs/
 legacy/*.csv
 /results/
+/runs/
+runs-*.log

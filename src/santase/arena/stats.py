@@ -1,4 +1,4 @@
-"""Win-rate intervals and Elo ratings."""
+"""Win-rate and mean intervals, and Elo ratings."""
 
 from __future__ import annotations
 
@@ -17,6 +17,17 @@ def wilson(successes: float, trials: int, z: float = Z95) -> tuple[float, float]
     centre = (p + z * z / (2 * trials)) / denom
     half = z * math.sqrt(p * (1 - p) / trials + z * z / (4 * trials * trials)) / denom
     return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def mean_interval(values: Sequence[float], z: float = Z95) -> tuple[float, float]:
+    """Normal-approximation interval for a mean (fine for the hundreds of samples a gate uses)."""
+    n = len(values)
+    if n < 2:
+        return (-math.inf, math.inf)
+    mean = sum(values) / n
+    var = sum((v - mean) ** 2 for v in values) / (n - 1)
+    half = z * math.sqrt(var / n)
+    return (mean - half, mean + half)
 
 
 def elo(

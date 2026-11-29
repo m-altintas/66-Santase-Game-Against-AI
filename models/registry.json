@@ -1,0 +1,65 @@
+[
+  {
+    "version": "v4a",
+    "file": "models/v4a.npz",
+    "created": "2026-11-28T05:28:05+00:00",
+    "training": {
+      "run": "runs/v4a",
+      "config": {
+        "iterations": 200,
+        "envs": 256,
+        "steps_per_iteration": 16384,
+        "epochs": 4,
+        "minibatch": 2048,
+        "lr": 0.0003,
+        "clip": 0.2,
+        "entropy": 0.01,
+        "value_coef": 0.5,
+        "gae_lambda": 0.95,
+        "snapshot_every": 10,
+        "eval_every": 10,
+        "eval_deals": 200,
+        "mix": [
+          0.4,
+          0.3,
+          0.08,
+          0.07,
+          0.15
+        ],
+        "anchor": "ismcts:300",
+        "anchor_every": 50,
+        "anchor_deals": 100,
+        "workers": 8,
+        "seed": 0
+      },
+      "final_metrics": {
+        "iteration": "200",
+        "decisions": "3034760",
+        "seconds": "11656",
+        "policy_loss": "-0.0098",
+        "value_loss": "0.1343",
+        "entropy": "0.3246",
+        "clip_frac": "0.0438",
+        "win_vs_greedy": "0.820",
+        "gp_vs_greedy": "1.025",
+        "win_vs_random": "0.880",
+        "gp_vs_random": "1.695",
+        "win_vs_anchor": "0.575",
+        "gp_vs_anchor": "0.395"
+      }
+    },
+    "gate": {
+      "opponent": "ismcts",
+      "deals": 2000,
+      "win_rate": 0.5365,
+      "ci95": [
+        0.5145962755145005,
+        0.5582637800317646
+      ],
+      "game_points_per_deal": 0.1745,
+      "accepted": true,
+      "prefix": "gate",
+      "note": "--prefix was not wired through when this gate ran, so the deals used the default prefix 'gate' (seeds gate:0-999)."
+    }
+  }
+]
