@@ -17,6 +17,37 @@ def test_decide_accepts_only_a_clear_winner() -> None:
     assert not gate.decide("random", "greedy", deals=30, workers=1)["accepted"]
 
 
+@pytest.mark.parametrize(
+    ("points", "wins", "expected"),
+    [
+        ([0.01, 0.3], [0.49, 0.53], True),
+        ([-0.01, 0.3], [0.52, 0.56], False),  # win rate alone would pass
+        ([0.05, 0.3], [0.47, 0.51], False),  # big deals, too many losses
+        ([0.0, 0.3], [0.52, 0.56], False),  # bounds are strict
+        ([0.05, 0.3], [0.48, 0.52], False),
+    ],
+)
+def test_accept_needs_game_points_and_the_win_rate_floor(
+    points: list[float], wins: list[float], expected: bool
+) -> None:
+    assert gate.accept(points, wins) is expected
+
+
+def test_decide_rejects_when_a_deal_crashed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from santase.arena import runner
+
+    real = runner.play_deal
+
+    def flaky(seat0: str, seat1: str, seed: str, dealer: int) -> runner.DealResult:
+        if seed == "gate:0" and seat0 == "greedy":
+            raise RuntimeError("boom")
+        return real(seat0, seat1, seed, dealer)
+
+    monkeypatch.setattr(runner, "play_deal", flaky)
+    result = gate.decide("greedy", "random", deals=30, workers=1)
+    assert result["errors"] == 1 and not result["accepted"]
+
+
 def fake_run(tmp_path: Path) -> Path:
     run_dir = tmp_path / "runs" / "v9"
     run_dir.mkdir(parents=True)

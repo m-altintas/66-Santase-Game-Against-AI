@@ -4,8 +4,11 @@
 
 The candidate plays a mirrored arena match against the latest model in models/registry.json
 (or against --baseline when the registry is empty). It is accepted only when the lower end of
-the 95% Wilson interval on its win rate is above 50%; then it is copied to models/<version>.npz
-and recorded with its training summary and the arena result.
+the 95% interval on its game points per deal is above 0 (seeds are the sampling unit, since each
+is played from both seats) and the lower end of the 95% Wilson interval on its win rate is above
+WIN_RATE_FLOOR. Game points come first because a match is won on them, not on deals. The floor
+stops a model that chases big deals while losing most of them. An accepted model is copied to
+models/<version>.npz and recorded with its training summary and the arena result.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from santase.arena.runner import run
 
 MODELS = Path("models")
 REGISTRY = MODELS / "registry.json"
+WIN_RATE_FLOOR = 0.48
 
 
 def load_registry(path: Path = REGISTRY) -> list[dict[str, Any]]:
@@ -39,15 +43,24 @@ def decide(
     candidate: str, opponent: str, deals: int, workers: int, prefix: str = "gate"
 ) -> dict[str, Any]:
     results = run([candidate, opponent], deals, workers, prefix=prefix)
-    pair: dict[str, Any] = summarize([candidate, opponent], results)["pairs"][0]  # type: ignore[index]
+    summary = summarize([candidate, opponent], results)
+    pair: dict[str, Any] = summary["pairs"][0]  # type: ignore[index]
+    errors = len(summary["errors"])  # type: ignore[arg-type]
     return {
         "opponent": opponent,
         "deals": pair["deals"],
         "win_rate": pair["win_rate_a"],
         "ci95": pair["ci95"],
         "game_points_per_deal": pair["game_points_per_deal_a"],
-        "accepted": pair["ci95"][0] > 0.5,
+        "game_points_ci95": pair["game_points_ci95_a"],
+        "errors": errors,
+        # a crashed deal is never ignored: it could be one the candidate was losing
+        "accepted": errors == 0 and accept(pair["game_points_ci95_a"], pair["ci95"]),
     }
+
+
+def accept(game_points_ci95: list[float], win_rate_ci95: list[float]) -> bool:
+    return game_points_ci95[0] > 0 and win_rate_ci95[0] > WIN_RATE_FLOOR
 
 
 def training_summary(run_dir: Path) -> dict[str, Any]:
